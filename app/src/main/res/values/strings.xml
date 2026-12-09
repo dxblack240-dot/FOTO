@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">Lumina Photo</string>
+    <string name="studio_tagline">Studio Foto Presisi</string>
+
+    <!-- Actions -->
+    <string name="action_open_photo">Pilih Foto</string>
+    <string name="action_samples">Foto Contoh</string>
+    <string name="action_undo">Urungkan</string>
+    <string name="action_redo">Ulangi</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_compare">Tahan untuk melihat asli</string>
+    <string name="action_export">Ekspor</string>
+    <string name="action_save_gallery">Simpan ke Galeri</string>
+    <string name="action_share">Bagikan</string>
+    <string name="action_apply">Terapkan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_add">Tambah</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_clear">Bersihkan</string>
+
+    <!-- Tools -->
+    <string name="tool_filters">Filter</string>
+    <string name="tool_adjust">Sesuaikan</string>
+    <string name="tool_crop">Potong</string>
+    <string name="tool_cutout">Latar</string>
+    <string name="tool_motion">Motion</string>
+    <string name="tool_draw">Gambar</string>
+    <string name="tool_text">Teks</string>
+
+    <!-- Background Removal -->
+    <string name="bg_remove_action">Deteksi Subjek Otomatis</string>
+    <string name="bg_processing">Memisahkan subjek…</string>
+    <string name="bg_mode_transparent">Transparan</string>
+    <string name="bg_mode_white">Putih</string>
+    <string name="bg_mode_dark">Gelap</string>
+    <string name="bg_mode_bokeh">Bokeh</string>
+    <string name="bg_sensitivity">Sensitivitas</string>
+    <string name="bg_feather">Halus Tepi</string>
+    <string name="bg_invert">Balik Masker</string>
+
+    <!-- Motion Blur -->
+    <string name="motion_intensity">Intensitas</string>
+    <string name="motion_angle">Sudut Arah</string>
+    <string name="motion_linear">Linear</string>
+    <string name="motion_radial">Zoom</string>
+    <string name="motion_bg_only">Latar Saja</string>
+
+    <!-- Adjustments -->
+    <string name="adj_brightness">Kecerahan</string>
+    <string name="adj_contrast">Kontras</string>
+    <string name="adj_saturation">Saturasi</string>
+    <string name="adj_warmth">Kehangatan</string>
+    <string name="adj_tint">Tint</string>
+    <string name="adj_fade">Pudar</string>
+    <string name="adj_vignette">Vinyet</string>
+    <string name="adj_blur">Buram</string>
+
+    <!-- Crop & Transform -->
+    <string name="crop_rotate_left">Putar Kiri</string>
+    <string name="crop_rotate_right">Putar Kanan</string>
+    <string name="crop_flip_h">Balik H</string>
+    <string name="crop_flip_v">Balik V</string>
+    <string name="crop_apply">Terapkan Potongan</string>
+    <string name="crop_reset">Reset Potongan</string>
+
+    <!-- Text & Draw -->
+    <string name="draw_brush_size">Ukuran Kuas</string>
+    <string name="draw_eraser">Penghapus</string>
+    <string name="text_add_prompt">Tambah Teks</string>
+    <string name="text_input_hint">Ketik teks untuk foto…</string>
+    <string name="text_pill_bg">Latar Pil</string>
+    <string name="text_size">Ukuran</string>
+    <string name="sticker_stamps">Stempel Studio</string>
+
+    <!-- Export & Feedback -->
+    <string name="export_title">Ekspor Foto</string>
+    <string name="export_subtitle">Render resolusi penuh tanpa kehilangan detail</string>
+    <string name="export_format_label">Format &amp; Kualitas</string>
+    <string name="export_saved_success">Foto berhasil disimpan ke Galeri</string>
+    <string name="export_failed">Gagal mengekspor foto</string>
+    <string name="loading_image">Memuat foto…</string>
+    <string name="rendering_export">Merender hasil akhir…</string>
+    <string name="empty_title">Studio Siap Digunakan</string>
+    <string name="empty_subtitle">Pilih foto dari galeri atau mulai dengan foto studio bawaan.</string>
+</resources>

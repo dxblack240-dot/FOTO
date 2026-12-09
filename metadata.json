@@ -1,0 +1,6 @@
+{
+  "name": "Lumina Photo",
+  "description": "Studio-grade Android photo editor with real-time color filters, light and tone adjustments, interactive crop and transform, freehand brush drawing, text and badge overlays, before/after comparison, undo/redo history, and full-resolution export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

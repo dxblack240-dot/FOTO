@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated Lumina Photo studio user profile.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the studio account drawer."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL from Google Sign-In."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on profile sync."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "StudioPreset": {
+      "title": "Cloud Studio Preset",
+      "description": "Reusable photo editing preset (filter, adjustments, and studio frame) synced to a user's cloud library.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the preset owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "User-facing preset name (1-60 characters)."
+        },
+        "filterName": {
+          "type": "string",
+          "description": "Enum name of the PhotoFilter applied."
+        },
+        "filterIntensity": {
+          "type": "number",
+          "description": "Filter blend intensity between 0.0 and 1.0."
+        },
+        "brightness": {
+          "type": "number",
+          "description": "Brightness adjustment (-100.0 to 100.0)."
+        },
+        "contrast": {
+          "type": "number",
+          "description": "Contrast adjustment (-100.0 to 100.0)."
+        },
+        "saturation": {
+          "type": "number",
+          "description": "Saturation adjustment (-100.0 to 100.0)."
+        },
+        "warmth": {
+          "type": "number",
+          "description": "Warmth adjustment (-100.0 to 100.0)."
+        },
+        "tint": {
+          "type": "number",
+          "description": "Tint adjustment (-100.0 to 100.0)."
+        },
+        "sharpen": {
+          "type": "number",
+          "description": "Sharpen adjustment (0.0 to 100.0)."
+        },
+        "fade": {
+          "type": "number",
+          "description": "Fade adjustment (0.0 to 100.0)."
+        },
+        "grain": {
+          "type": "number",
+          "description": "Film grain adjustment (0.0 to 100.0)."
+        },
+        "vignette": {
+          "type": "number",
+          "description": "Vignette adjustment (0.0 to 100.0)."
+        },
+        "blur": {
+          "type": "number",
+          "description": "Blur adjustment (0.0 to 25.0)."
+        },
+        "frameStyleName": {
+          "type": "string",
+          "description": "Enum name of the PhotoFrameStyle."
+        },
+        "frameThickness": {
+          "type": "number",
+          "description": "Frame thickness factor (0.1 to 1.0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when preset is created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when preset is updated."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "filterName",
+        "filterIntensity",
+        "brightness",
+        "contrast",
+        "saturation",
+        "warmth",
+        "tint",
+        "sharpen",
+        "fade",
+        "grain",
+        "vignette",
+        "blur",
+        "frameStyleName",
+        "frameThickness",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/presets/{presetId}": {
+      "schema": {
+        "$ref": "#/entities/StudioPreset"
+      },
+      "description": "User-owned cloud editing presets."
+    }
+  }
+}

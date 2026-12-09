@@ -1,0 +1,194 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all rule
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidStudioPreset(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 60 &&
+             data.filterName is string &&
+             data.filterName.size() >= 1 &&
+             data.filterName.size() <= 40 &&
+             data.filterIntensity is number &&
+             data.filterIntensity >= 0 &&
+             data.filterIntensity <= 1 &&
+             data.brightness is number &&
+             data.brightness >= -100 &&
+             data.brightness <= 100 &&
+             data.contrast is number &&
+             data.contrast >= -100 &&
+             data.contrast <= 100 &&
+             data.saturation is number &&
+             data.saturation >= -100 &&
+             data.saturation <= 100 &&
+             data.warmth is number &&
+             data.warmth >= -100 &&
+             data.warmth <= 100 &&
+             data.tint is number &&
+             data.tint >= -100 &&
+             data.tint <= 100 &&
+             data.sharpen is number &&
+             data.sharpen >= 0 &&
+             data.sharpen <= 100 &&
+             data.fade is number &&
+             data.fade >= 0 &&
+             data.fade <= 100 &&
+             data.grain is number &&
+             data.grain >= 0 &&
+             data.grain <= 100 &&
+             data.vignette is number &&
+             data.vignette >= 0 &&
+             data.vignette <= 100 &&
+             data.blur is number &&
+             data.blur >= 0 &&
+             data.blur <= 25 &&
+             data.frameStyleName is string &&
+             data.frameStyleName.size() >= 1 &&
+             data.frameStyleName.size() <= 40 &&
+             data.frameThickness is number &&
+             data.frameThickness >= 0.1 &&
+             data.frameThickness <= 1 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /presets/{presetId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(presetId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'title',
+                           'filterName',
+                           'filterIntensity',
+                           'brightness',
+                           'contrast',
+                           'saturation',
+                           'warmth',
+                           'tint',
+                           'sharpen',
+                           'fade',
+                           'grain',
+                           'vignette',
+                           'blur',
+                           'frameStyleName',
+                           'frameThickness',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'title',
+                           'filterName',
+                           'filterIntensity',
+                           'brightness',
+                           'contrast',
+                           'saturation',
+                           'warmth',
+                           'tint',
+                           'sharpen',
+                           'fade',
+                           'grain',
+                           'vignette',
+                           'blur',
+                           'frameStyleName',
+                           'frameThickness',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidStudioPreset(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(presetId) &&
+                         isValidStudioPreset(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title',
+                           'filterName',
+                           'filterIntensity',
+                           'brightness',
+                           'contrast',
+                           'saturation',
+                           'warmth',
+                           'tint',
+                           'sharpen',
+                           'fade',
+                           'grain',
+                           'vignette',
+                           'blur',
+                           'frameStyleName',
+                           'frameThickness',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+      }
+    }
+  }
+}
