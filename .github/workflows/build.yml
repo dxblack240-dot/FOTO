@@ -1,0 +1,260 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - "*.zip"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Catat waktu mulai
+        run: echo "START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Siapkan rahasia dan keystore debug
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          chmod +x gradlew
+          if [ -n "${OPENAI_API_KEY:-}" ]; then
+            echo "OPENAI_API_KEY=${OPENAI_API_KEY}" > .env
+          fi
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build APK debug
+        id: build
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: Unit test
+        id: test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
+
+      - name: Lint
+        id: lint
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew lintDebug --stacktrace 2>&1 | tee lint.log
+
+      # Selalu jalan (sukses, gagal, atau dibatalkan) supaya report tetap muncul saat ada error.
+      - name: Buat build report
+        if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          APP=app
+          export APP
+          icon() {
+            case "${1:-}" in
+              success)   echo "✅ Berhasil" ;;
+              failure)   echo "❌ Gagal" ;;
+              cancelled) echo "⚪ Dibatalkan" ;;
+              *)         echo "⏭️ Tidak dijalankan" ;;
+            esac
+          }
+          prop()  { grep -oP "$1\s*=\s*\"?\K[^\"\s]+" "$APP/build.gradle.kts" 2>/dev/null | head -1; }
+          tver()  { grep -oP "^$1\s*=\s*\"\K[^\"]+" gradle/libs.versions.toml 2>/dev/null | head -1; }
+          human() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 B"; }
+          errblock() {  # $1 = judul, $2 = file log
+            [ -f "$2" ] || return 0
+            local kt wrong
+            kt=$(grep -E '^e: |error:|Execution failed|FAILED$' "$2" | head -30)
+            wrong=$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$2" | sed '$d' | head -40)
+            [ -z "$kt$wrong" ] && return 0
+            echo "### $1"
+            if [ -n "$wrong" ]; then echo '```'; echo "$wrong"; echo '```'; fi
+            if [ -n "$kt" ];    then echo "Baris error:"; echo '```'; echo "$kt"; echo '```'; fi
+            echo
+          }
+
+          D=$(( $(date +%s) - START_EPOCH ))
+          GRADLE_VER=$(grep -oP 'gradle-\K[0-9.]+(?=-)' gradle/wrapper/gradle-wrapper.properties | head -1)
+
+          {
+            echo "# Build Report"
+            echo
+            echo "**Status build:** $(icon "$BUILD_OUTCOME")"
+            echo
+            echo "## Ringkasan"
+            echo "| Item | Nilai |"
+            echo "|---|---|"
+            echo "| Run | [#${GITHUB_RUN_NUMBER}]($RUN_URL) |"
+            echo "| Branch | ${GITHUB_REF_NAME} |"
+            echo "| Commit | \`${GITHUB_SHA:0:8}\` |"
+            echo "| Pemicu | ${GITHUB_EVENT_NAME} oleh ${GITHUB_ACTOR} |"
+            echo "| Waktu | $(date -u '+%Y-%m-%d %H:%M:%S') UTC |"
+            echo "| Durasi | $((D / 60)) mnt $((D % 60)) dtk |"
+            echo
+            echo "## Aplikasi"
+            echo "| Item | Nilai |"
+            echo "|---|---|"
+            echo "| Application ID | \`$(prop applicationId)\` |"
+            echo "| Versi | $(prop versionName) (code $(prop versionCode)) |"
+            echo "| minSdk / targetSdk | $(prop minSdk) / $(prop targetSdk) |"
+            echo
+            echo "## Lingkungan"
+            echo "| Item | Nilai |"
+            echo "|---|---|"
+            echo "| JDK | $(java -version 2>&1 | head -1) |"
+            echo "| Gradle | ${GRADLE_VER:-?} |"
+            echo "| Android Gradle Plugin | $(tver agp) |"
+            echo "| Kotlin | $(tver kotlin) |"
+            echo
+            echo "## Hasil langkah"
+            echo "| Langkah | Status |"
+            echo "|---|---|"
+            echo "| Build | $(icon "$BUILD_OUTCOME") |"
+            echo "| Unit test | $(icon "$TEST_OUTCOME") |"
+            echo "| Lint | $(icon "$LINT_OUTCOME") |"
+            echo
+            # Bagian error: hanya muncul kalau ada yang salah
+            ERR="$(errblock 'Error build' build.log; errblock 'Error unit test' test.log; errblock 'Error lint' lint.log)"
+            if [ -n "$ERR" ]; then
+              echo "## ❗ Error"
+              echo "$ERR"
+            elif [ "$BUILD_OUTCOME" != "success" ]; then
+              echo "## ❗ Error"
+              echo "Build tidak berhasil sebelum Gradle selesai (mis. gagal di langkah setup). Lihat log run: $RUN_URL"
+              echo
+            fi
+            echo "## Artefak"
+            FILES=$(find "$APP/build/outputs" -name '*.apk' 2>/dev/null | sort)
+            if [ -n "$FILES" ]; then
+              echo "| Berkas | Ukuran | SHA-256 |"
+              echo "|---|---|---|"
+              while IFS= read -r f; do
+                echo "| \`$(basename "$f")\` | $(human "$(stat -c %s "$f")") | \`$(sha256sum "$f" | cut -c1-16)…\` |"
+              done <<< "$FILES"
+            else
+              echo "_Tidak ada APK yang dihasilkan._"
+            fi
+            echo
+            echo "## Unit test"
+            python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          app = os.environ.get("APP", "app")
+          t = s = 0
+          bad = []
+          files = glob.glob(f"{app}/build/test-results/**/*.xml", recursive=True)
+          for p in files:
+              try:
+                  root = ET.parse(p).getroot()
+              except Exception:
+                  continue
+              for c in root.iter("testcase"):
+                  t += 1
+                  if c.find("skipped") is not None:
+                      s += 1
+                  elif c.find("failure") is not None or c.find("error") is not None:
+                      bad.append(f"{c.get('classname')}.{c.get('name')}")
+          f = len(bad)
+          if not files:
+              print("_Tidak ada hasil test._")
+          else:
+              print("| Total | Lolos | Gagal | Dilewati |")
+              print("|---|---|---|---|")
+              print(f"| {t} | {t - f - s} | {f} | {s} |")
+              if bad:
+                  print("\nTest gagal:")
+                  for b in bad[:15]:
+                      print(f"- `{b}`")
+          PY
+            echo
+            echo "## Lint"
+            python3 - <<'PY'
+          import glob, os, collections, xml.etree.ElementTree as ET
+          app = os.environ.get("APP", "app")
+          files = glob.glob(f"{app}/build/reports/lint-results*.xml")
+          if not files:
+              print("_Tidak ada hasil lint._")
+          else:
+              sev = collections.Counter()
+              ids = collections.Counter()
+              for p in files:
+                  try:
+                      root = ET.parse(p).getroot()
+                  except Exception:
+                      continue
+                  for i in root.iter("issue"):
+                      sev[i.get("severity")] += 1
+                      if i.get("severity") in ("Error", "Fatal"):
+                          ids[i.get("id")] += 1
+              print("| Fatal | Error | Warning | Informational |")
+              print("|---|---|---|---|")
+              print(f"| {sev['Fatal']} | {sev['Error']} | {sev['Warning']} | {sev['Information']} |")
+              if ids:
+                  print("\nError teratas:")
+                  for k, v in ids.most_common(10):
+                      print(f"- `{k}` × {v}")
+          PY
+          } > build-report.md
+
+          cat build-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-report
+          path: |
+            build-report.md
+            build.log
+            test.log
+            lint.log
+            app/build/reports/tests/
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.xml
+          if-no-files-found: ignore
+          
