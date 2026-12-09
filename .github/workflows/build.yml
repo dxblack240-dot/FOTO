@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -34,14 +33,26 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # SDK Android sudah terpasang di runner ubuntu-latest, jadi tidak perlu
+      # mengunduh ulang lewat action pihak ketiga. Cukup terima lisensi.
+      - name: Siapkan Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK: $SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK" > local.properties
+          SDKMGR="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::sdkmanager tidak ditemukan di $SDK"
+            exit 1
+          fi
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Siapkan rahasia dan keystore debug
-        id: siapkan
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -87,7 +98,6 @@ jobs:
           TEST_OUTCOME: ${{ steps.test.outcome }}
           LINT_OUTCOME: ${{ steps.lint.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           APP=app
           export APP
@@ -159,19 +169,9 @@ jobs:
             if [ -n "$ERR" ]; then
               echo "## ❗ Error"
               echo "$ERR"
-            fi
-            # Langkah mana yang gagal (termasuk langkah setup sebelum Gradle)
-            FAILED="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
-              --jq '.jobs[].steps[] | select(.conclusion=="failure") | "- \(.number). \(.name)"' 2>/dev/null || true)"
-            if [ -n "$FAILED" ]; then
-              echo "## ❗ Langkah yang gagal"
-              echo "$FAILED"
-              echo
-              echo "Detail pesan error: $RUN_URL"
-              echo
-            elif [ "$BUILD_OUTCOME" != "success" ] && [ -z "$ERR" ]; then
+            elif [ "$BUILD_OUTCOME" != "success" ]; then
               echo "## ❗ Error"
-              echo "Build tidak berhasil dan langkah penyebabnya tidak terdeteksi. Lihat log run: $RUN_URL"
+              echo "Build tidak berhasil sebelum Gradle selesai (mis. gagal di langkah setup). Lihat log run: $RUN_URL"
               echo
             fi
             echo "## Artefak"
@@ -270,4 +270,5 @@ jobs:
             app/build/reports/lint-results-*.html
             app/build/reports/lint-results-*.xml
           if-no-files-found: ignore
+
           
