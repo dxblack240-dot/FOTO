@@ -1,0 +1,109 @@
+name: Ekstrak
+
+# Mengekstrak file ZIP proyek (mis. FOTO-main.zip) di root repo ke struktur proyek,
+# lalu commit hasilnya dan (opsional) memicu workflow Build.
+on:
+  workflow_dispatch:
+    inputs:
+      zip:
+        description: "Nama file ZIP di root repo (kosongkan = ZIP pertama yang ditemukan)"
+        required: false
+        default: "FOTO-main.zip"
+      hapus_lama:
+        description: "Hapus file proyek lama dulu (.github tidak ikut dihapus)"
+        type: boolean
+        default: false
+      jalankan_build:
+        description: "Jalankan workflow Build setelah ekstrak"
+        type: boolean
+        default: true
+  push:
+    paths:
+      - "*.zip"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: ekstrak
+  cancel-in-progress: false
+
+jobs:
+  ekstrak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cari file ZIP
+        id: cari
+        env:
+          INPUT_ZIP: ${{ inputs.zip }}
+        run: |
+          ZIP="${INPUT_ZIP:-}"
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            ZIP="$(ls -1 ./*.zip 2>/dev/null | head -n1 | sed 's|^\./||')"
+          fi
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "::error::Tidak ada file .zip di root repo."
+            exit 1
+          fi
+          echo "File ZIP: $ZIP"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: Ekstrak ZIP
+        env:
+          ZIP: ${{ steps.cari.outputs.zip }}
+          HAPUS_LAMA: ${{ inputs.hapus_lama }}
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          unzip -q "$ZIP" -d "$TMP"
+
+          # Jika ZIP hanya berisi satu folder (mis. FOTO-main/), pakai isinya sebagai root.
+          SRC="$TMP"
+          if [ "$(find "$TMP" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] && [ -d "$(find "$TMP" -mindepth 1 -maxdepth 1)" ]; then
+            SRC="$(find "$TMP" -mindepth 1 -maxdepth 1)"
+          fi
+
+          if [ "${HAPUS_LAMA:-false}" = "true" ]; then
+            echo "Menghapus file proyek lama..."
+            git rm -rq --ignore-unmatch -- . ":(exclude).github" ":(exclude)$ZIP"
+          fi
+
+          # .github dilindungi: token bawaan tidak boleh mengubah file workflow.
+          rsync -a --exclude='.git' --exclude='.github' "$SRC"/ ./
+          chmod +x gradlew 2>/dev/null || true
+
+          echo "Hasil ekstrak (level atas):"
+          ls -A | grep -v '^\.git$'
+
+      - name: Commit hasil
+        id: commit
+        env:
+          ZIP: ${{ steps.cari.outputs.zip }}
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q --ignore-unmatch -- "$ZIP"
+          rm -f "$ZIP"
+          git add -A
+          [ -f gradlew ] && git update-index --chmod=+x gradlew || true
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan."
+            echo "berubah=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "chore: ekstrak $ZIP"
+            git push
+            echo "berubah=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Picu workflow Build
+        if: steps.commit.outputs.berubah == 'true' && (github.event_name == 'push' || inputs.jalankan_build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref "${{ github.ref_name }}"
+        
