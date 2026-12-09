@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -40,6 +41,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Siapkan rahasia dan keystore debug
+        id: siapkan
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -85,6 +87,7 @@ jobs:
           TEST_OUTCOME: ${{ steps.test.outcome }}
           LINT_OUTCOME: ${{ steps.lint.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           APP=app
           export APP
@@ -156,9 +159,19 @@ jobs:
             if [ -n "$ERR" ]; then
               echo "## ❗ Error"
               echo "$ERR"
-            elif [ "$BUILD_OUTCOME" != "success" ]; then
+            fi
+            # Langkah mana yang gagal (termasuk langkah setup sebelum Gradle)
+            FAILED="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+              --jq '.jobs[].steps[] | select(.conclusion=="failure") | "- \(.number). \(.name)"' 2>/dev/null || true)"
+            if [ -n "$FAILED" ]; then
+              echo "## ❗ Langkah yang gagal"
+              echo "$FAILED"
+              echo
+              echo "Detail pesan error: $RUN_URL"
+              echo
+            elif [ "$BUILD_OUTCOME" != "success" ] && [ -z "$ERR" ]; then
               echo "## ❗ Error"
-              echo "Build tidak berhasil sebelum Gradle selesai (mis. gagal di langkah setup). Lihat log run: $RUN_URL"
+              echo "Build tidak berhasil dan langkah penyebabnya tidak terdeteksi. Lihat log run: $RUN_URL"
               echo
             fi
             echo "## Artefak"
