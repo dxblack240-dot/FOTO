@@ -1,0 +1,133 @@
+name: Rilis
+
+# Memicu rilis: push tag "v*" (mis. v1.0.0) atau jalankan manual.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      versi:
+        description: "Nomor versi, mis. 1.0.0"
+        required: true
+      pra_rilis:
+        description: "Tandai sebagai pra-rilis"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
+
+jobs:
+  rilis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Catat waktu mulai
+        run: echo "START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Tentukan versi
+        env:
+          INPUT_VERSI: ${{ inputs.versi }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSI="${GITHUB_REF_NAME#v}"
+          else
+            VERSI="${INPUT_VERSI#v}"
+          fi
+          if ! echo "$VERSI" | grep -Eq '^[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.]+)?$'; then
+            echo "::error::Format versi tidak valid: '$VERSI'"
+            exit 1
+          fi
+          echo "VERSI=$VERSI" >> "$GITHUB_ENV"
+          # versionCode harus naik terus; run_number selalu naik
+          sed -i -E "s/versionName = \"[^\"]*\"/versionName = \"$VERSI\"/; s/versionCode = [0-9]+/versionCode = ${GITHUB_RUN_NUMBER}/" app/build.gradle.kts
+          grep -nE 'versionName|versionCode' app/build.gradle.kts
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Siapkan keystore dan rahasia
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 belum diisi (keystore rilis, alias 'upload', dalam base64)."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> "$GITHUB_ENV"
+          if [ -n "${OPENAI_API_KEY:-}" ]; then
+            echo "OPENAI_API_KEY=${OPENAI_API_KEY}" > .env
+          fi
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+
+      - name: Build APK dan AAB rilis
+        id: build
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease bundleRelease --stacktrace
+
+      - name: Buat build report
+        if: ${{ !cancelled() }}
+        env:
+          REPORT_TITLE: Build Report (rilis v${{ env.VERSI }})
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: bash .github/scripts/build-report.sh
+
+      - name: Kumpulkan berkas rilis
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk "dist/Lumina-Photo-v${VERSI}.apk"
+          cp app/build/outputs/bundle/release/*.aab "dist/Lumina-Photo-v${VERSI}.aab"
+          cp build-report.md "dist/build-report-v${VERSI}.md"
+          (cd dist && sha256sum *.apk *.aab > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rilis-v${{ env.VERSI }}
+          path: dist/
+
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRA_RILIS: ${{ inputs.pra_rilis }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSI}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            ARGS=(--title "Lumina Photo $TAG" --generate-notes)
+            [ "${PRA_RILIS:-false}" = "true" ] && ARGS+=(--prerelease)
+            [ "$GITHUB_REF_TYPE" != "tag" ] && ARGS+=(--target "$GITHUB_SHA")
+            gh release create "$TAG" dist/* "${ARGS[@]}"
+          fi
+          
